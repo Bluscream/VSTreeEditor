@@ -144,17 +144,26 @@ namespace VSTreeEditor
             }).FileAndForget("VSTreeEditor.Refresh");
         }
 
+        private IVsOutputWindowPane _logPane;
+
         private void Log(string message)
         {
             ThreadHelper.ThrowIfNotOnUIThread();
-            IVsOutputWindow outWindow = (IVsOutputWindow)ServiceProvider.GlobalProvider.GetService(typeof(SVsOutputWindow));
-            Guid debugGuid = VSConstants.GUID_OutWindowDebugPane;
-            outWindow.GetPane(ref debugGuid, out IVsOutputWindowPane pane);
-            pane?.OutputStringThreadSafe($"[VSTreeEditor] {message}\n");
+            if (_logPane == null)
+            {
+                IVsOutputWindow outWindow = (IVsOutputWindow)ServiceProvider.GlobalProvider.GetService(typeof(SVsOutputWindow));
+                if (outWindow == null) return;
+
+                Guid customGuid = new Guid("4A999A9C-964B-4D3C-A7AD-7F97A3ADAC5D");
+                outWindow.CreatePane(ref customGuid, "VSTreeEditor", 1, 1);
+                outWindow.GetPane(ref customGuid, out _logPane);
+            }
+            _logPane?.OutputStringThreadSafe($"[{DateTime.Now.ToString("HH:mm:ss")}] {message}\n");
         }
 
         private NodeViewModel CreateNode(object component, IDesignerHost host)
         {
+            ThreadHelper.ThrowIfNotOnUIThread();
             var node = new NodeViewModel
             {
                 Name = GetName(component),
@@ -163,8 +172,9 @@ namespace VSTreeEditor
                 TypeColor = GetTypeColor(component.GetType())
             };
 
-            // Recursively add children if the component is a container or has Controls (WinForms specific)
-            // For WinForms, Controls property is common
+            Log($"Traversing: {node.Name} ({node.TypeName})");
+
+            // 1. Check for Controls property (Standard for WinForms)
             var controlsProp = component.GetType().GetProperty("Controls");
             if (controlsProp != null)
             {
@@ -173,13 +183,21 @@ namespace VSTreeEditor
                 {
                     foreach (var child in controls)
                     {
-                        node.Children.Add(CreateNode(child, host));
+                        if (child != null)
+                            node.Children.Add(CreateNode(child, host));
                     }
                 }
+            }
+            // 2. Check for IContainer (Components like Timers, Tooltips)
+            else if (component is System.ComponentModel.IComponent comp && comp.Site?.Container != null)
+            {
+                // Note: Getting all from container might include siblings, so we use with caution
+                // Usually we just care about visual controls for a "Tree Structure"
             }
 
             return node;
         }
+    
 
         private void MoveUpButton_Click(object sender, RoutedEventArgs e)
         {
