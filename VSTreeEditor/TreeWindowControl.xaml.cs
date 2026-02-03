@@ -42,13 +42,49 @@ namespace VSTreeEditor
         private void SearchBox_TextChanged(object sender, System.Windows.Controls.TextChangedEventArgs e)
         {
             ThreadHelper.ThrowIfNotOnUIThread();
+            ApplyFilter();
+        }
+
+        private List<NodeViewModel> _allRoots = new List<NodeViewModel>();
+
+        private void ApplyFilter()
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
             string query = SearchBox.Text.ToLower();
             if (string.IsNullOrWhiteSpace(query))
             {
-                if (ControlTreeView.ItemsSource != null) RefreshTree();
+                ControlTreeView.ItemsSource = _allRoots;
                 return;
             }
-            Log($"Searching for: {query}");
+
+            var filtered = FilterNodes(_allRoots, query);
+            ControlTreeView.ItemsSource = filtered;
+            Log($"Filtered to {filtered.Count} root matches for '{query}'.");
+        }
+
+        private List<NodeViewModel> FilterNodes(IEnumerable<NodeViewModel> nodes, string query)
+        {
+            var results = new List<NodeViewModel>();
+            foreach (var node in nodes)
+            {
+                var filteredChildren = FilterNodes(node.Children, query);
+                bool matches = node.Name.ToLower().Contains(query) || node.TypeName.ToLower().Contains(query);
+
+                if (matches || filteredChildren.Count > 0)
+                {
+                    var newNode = new NodeViewModel
+                    {
+                        Name = node.Name,
+                        TypeName = node.TypeName,
+                        Component = node.Component,
+                        TypeColor = node.TypeColor,
+                        IsExpanded = matches || filteredChildren.Count > 0
+                    };
+                    foreach (var c in filteredChildren) newNode.Children.Add(c);
+                    results.Add(newNode);
+                }
+            }
+            return results;
         }
 
         private IDesignerHost _currentHost;
@@ -59,50 +95,96 @@ namespace VSTreeEditor
             StatusLabel.Text = "Scanning...";
             Log("RefreshTree called.");
 
-            // Unhook old host
-            if (_currentHost != null)
-            {
-                var changeService = _currentHost.GetService(typeof(IComponentChangeService)) as IComponentChangeService;
-                if (changeService != null)
-                {
-                    changeService.ComponentAdded -= OnComponentChanged;
-                    changeService.ComponentRemoved -= OnComponentChanged;
-                    changeService.ComponentChanged -= OnComponentChanged;
-                }
-            }
-
             ControlTreeView.ItemsSource = null;
+            _allRoots.Clear();
 
             var dte = (EnvDTE80.DTE2)ServiceProvider.GlobalProvider.GetService(typeof(SDTE));
-            if (dte == null) { StatusLabel.Text = "No DTE"; Log("DTE is null"); return; }
+            if (dte == null) { StatusLabel.Text = "No DTE"; return; }
 
             _currentHost = FindHost(dte);
 
             if (_currentHost != null)
             {
-                Log($"Found host: {_currentHost.GetType().FullName}");
-                StatusLabel.Text = "";
-                var changeService = _currentHost.GetService(typeof(IComponentChangeService)) as IComponentChangeService;
-                if (changeService != null)
-                {
-                    changeService.ComponentAdded += OnComponentChanged;
-                    changeService.ComponentRemoved += OnComponentChanged;
-                    changeService.ComponentChanged += OnComponentChanged;
-                }
+                try {
+                    Log($"Building tree from: {_currentHost.GetType().FullName}");
+                    
+                    var componentMap = new Dictionary<string, NodeViewModel>();
+                    var compList = new List<System.ComponentModel.IComponent>();
 
-                var root = _currentHost.RootComponent;
-                Log($"Root component: {root?.GetType().FullName ?? "null"}");
-                if (root != null)
-                {
-                    var treeRoot = CreateNode(root, _currentHost);
-                    ControlTreeView.ItemsSource = new List<NodeViewModel> { treeRoot };
+                    // 1. Gather and Map all components
+                    foreach (System.ComponentModel.IComponent comp in _currentHost.Container.Components)
+                    {
+                        var node = CreateNodeBase(comp);
+                        string id = GetUniqueId(comp);
+                        componentMap[id] = node;
+                        compList.Add(comp);
+                    }
+
+                    // 2. Reconstruct Tree via Parent pointers
+                    var roots = new List<NodeViewModel>();
+                    foreach (var comp in compList)
+                    {
+                        var node = componentMap[GetUniqueId(comp)];
+                        var parent = GetParent(comp);
+                        
+                        if (parent != null)
+                        {
+                            string parentId = GetUniqueId(parent);
+                            if (componentMap.TryGetValue(parentId, out var parentNode))
+                            {
+                                parentNode.Children.Add(node);
+                                continue;
+                            }
+                        }
+                        
+                        roots.Add(node);
+                    }
+
+                    _allRoots = roots;
+                    ApplyFilter();
+                    StatusLabel.Text = $"Ready ({compList.Count} items)";
+                }
+                catch (Exception ex) {
+                    Log($"Fatal error building tree: {ex.Message}");
+                    StatusLabel.Text = "Scan Error";
                 }
             }
             else
             {
                 StatusLabel.Text = "No Designer Active";
-                Log("No designer host found.");
             }
+        }
+
+        private string GetUniqueId(object component)
+        {
+            if (component == null) return string.Empty;
+            
+            // Try Id property (Specific to Proxy objects)
+            try {
+                var idProp = System.ComponentModel.TypeDescriptor.GetProperties(component).Find("Id", true);
+                if (idProp != null) return idProp.GetValue(component)?.ToString() ?? string.Empty;
+            } catch { }
+
+            // Fallback to Name
+            return GetName(component);
+        }
+
+        private object GetParent(object component)
+        {
+            try {
+                return System.ComponentModel.TypeDescriptor.GetProperties(component).Find("Parent", true)?.GetValue(component);
+            } catch { return null; }
+        }
+
+        private NodeViewModel CreateNodeBase(object component)
+        {
+            return new NodeViewModel
+            {
+                Name = GetName(component),
+                TypeName = component.GetType().Name.Replace("Proxy", "").Split('`')[0],
+                Component = component,
+                TypeColor = GetTypeColor(component.GetType())
+            };
         }
 
         private IDesignerHost FindHost(EnvDTE80.DTE2 dte)
@@ -149,7 +231,7 @@ namespace VSTreeEditor
         }
     
 
-        private void OnComponentChanged(object sender, EventArgs e)
+        private void OnComponentChanged(object sender, System.ComponentModel.Design.ComponentEventArgs e)
         {
             Microsoft.VisualStudio.Shell.ThreadHelper.JoinableTaskFactory.RunAsync(async () =>
             {
@@ -157,6 +239,7 @@ namespace VSTreeEditor
                 RefreshTree();
             }).FileAndForget("VSTreeEditor.Refresh");
         }
+    
 
         private IVsOutputWindowPane _logPane;
 
@@ -260,7 +343,242 @@ namespace VSTreeEditor
 
             return node;
         }
+
+        // Drag-and-Drop Support
+        private Point _dragStartPoint;
+        private NodeViewModel _draggedNode;
+
+        private void TreeView_PreviewMouseLeftButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
+        {
+            _dragStartPoint = e.GetPosition(null);
+        }
+
+        private void TreeView_PreviewMouseMove(object sender, System.Windows.Input.MouseEventArgs e)
+        {
+            if (e.LeftButton == System.Windows.Input.MouseButtonState.Pressed)
+            {
+                Point currentPosition = e.GetPosition(null);
+                Vector diff = _dragStartPoint - currentPosition;
+
+                if (Math.Abs(diff.X) > SystemParameters.MinimumHorizontalDragDistance ||
+                    Math.Abs(diff.Y) > SystemParameters.MinimumVerticalDragDistance)
+                {
+                    var treeViewItem = FindAncestor<TreeViewItem>((DependencyObject)e.OriginalSource);
+                    if (treeViewItem != null && treeViewItem.DataContext is NodeViewModel node)
+                    {
+                        _draggedNode = node;
+                        DragDrop.DoDragDrop(treeViewItem, node, DragDropEffects.Move);
+                    }
+                }
+            }
+        }
+
+        private void TreeView_DragOver(object sender, DragEventArgs e)
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            
+            if (e.Data.GetDataPresent(typeof(NodeViewModel)))
+            {
+                var targetItem = FindAncestor<TreeViewItem>((DependencyObject)e.OriginalSource);
+                if (targetItem != null && targetItem.DataContext is NodeViewModel targetNode)
+                {
+                    // Check if target can accept children (is a container)
+                    if (CanAcceptChildren(targetNode))
+                    {
+                        e.Effects = DragDropEffects.Move;
+                        e.Handled = true;
+                        return;
+                    }
+                }
+            }
+            
+            e.Effects = DragDropEffects.None;
+            e.Handled = true;
+        }
+
+        private void TreeView_Drop(object sender, DragEventArgs e)
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            
+            if (e.Data.GetDataPresent(typeof(NodeViewModel)))
+            {
+                var draggedNode = e.Data.GetData(typeof(NodeViewModel)) as NodeViewModel;
+                var targetItem = FindAncestor<TreeViewItem>((DependencyObject)e.OriginalSource);
+                
+                if (targetItem != null && targetItem.DataContext is NodeViewModel targetNode && draggedNode != null)
+                {
+                    if (draggedNode == targetNode || IsDescendant(targetNode, draggedNode))
+                    {
+                        Log("Cannot drop a node onto itself or its descendants.");
+                        return;
+                    }
+
+                    if (CanAcceptChildren(targetNode))
+                    {
+                        ReparentControl(draggedNode.Component, targetNode.Component);
+                        e.Handled = true;
+                    }
+                }
+            }
+        }
+
+        private bool CanAcceptChildren(NodeViewModel node)
+        {
+            // Check if the component type can have children
+            var typeName = node.TypeName.ToLower();
+            return typeName.Contains("panel") || 
+                   typeName.Contains("group") || 
+                   typeName.Contains("container") ||
+                   typeName.Contains("form") ||
+                   typeName.Contains("splitcontainer") ||
+                   typeName.Contains("tabpage") ||
+                   typeName.Contains("tabcontrol");
+        }
+
+        private bool IsDescendant(NodeViewModel potentialDescendant, NodeViewModel ancestor)
+        {
+            foreach (var child in ancestor.Children)
+            {
+                if (child == potentialDescendant || IsDescendant(potentialDescendant, child))
+                    return true;
+            }
+            return false;
+        }
+
+        private void ReparentControl(object childComponent, object newParentComponent)
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            
+            try
+            {
+                Log($"Attempting to reparent {GetName(childComponent)} to {GetName(newParentComponent)}");
+
+                // Get the Parent property via TypeDescriptor
+                var childProps = System.ComponentModel.TypeDescriptor.GetProperties(childComponent);
+                var parentProp = childProps.Find("Parent", true);
+                
+                if (parentProp != null && !parentProp.IsReadOnly)
+                {
+                    // Use designer transaction for undo support
+                    using (var transaction = _currentHost?.CreateTransaction($"Move {GetName(childComponent)}"))
+                    {
+                        parentProp.SetValue(childComponent, newParentComponent);
+                        transaction?.Commit();
+                        Log($"Successfully reparented {GetName(childComponent)}");
+                        RefreshTree();
+                    }
+                }
+                else
+                {
+                    Log("Parent property is read-only or not found. Trying Controls collection...");
+                    
+                    // Fallback: manipulate Controls collections directly
+                    var oldParent = GetParent(childComponent);
+                    if (oldParent != null)
+                    {
+                        var oldParentProps = System.ComponentModel.TypeDescriptor.GetProperties(oldParent);
+                        var oldControlsProp = oldParentProps.Find("Controls", true);
+                        if (oldControlsProp != null)
+                        {
+                            var oldControls = oldControlsProp.GetValue(oldParent);
+                            var removeMethod = oldControls?.GetType().GetMethod("Remove");
+                            removeMethod?.Invoke(oldControls, new[] { childComponent });
+                        }
+                    }
+
+                    var newParentProps = System.ComponentModel.TypeDescriptor.GetProperties(newParentComponent);
+                    var newControlsProp = newParentProps.Find("Controls", true);
+                    if (newControlsProp != null)
+                    {
+                        var newControls = newControlsProp.GetValue(newParentComponent);
+                        var addMethod = newControls?.GetType().GetMethod("Add");
+                        
+                        using (var transaction = _currentHost?.CreateTransaction($"Move {GetName(childComponent)}"))
+                        {
+                            addMethod?.Invoke(newControls, new[] { childComponent });
+                            transaction?.Commit();
+                            Log($"Successfully reparented via Controls collection");
+                            RefreshTree();
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Log($"Error reparenting control: {ex.Message}");
+            }
+        }
+
+        private static T FindAncestor<T>(DependencyObject current) where T : DependencyObject
+        {
+            do
+            {
+                if (current is T ancestor)
+                    return ancestor;
+                current = VisualTreeHelper.GetParent(current);
+            }
+            while (current != null);
+            return null;
+        }
     
+
+        private void ExportButton_Click(object sender, RoutedEventArgs e)
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            
+            if (_allRoots == null || _allRoots.Count == 0)
+            {
+                Log("No tree to export.");
+                return;
+            }
+
+            var sb = new System.Text.StringBuilder();
+            sb.AppendLine("=== Designer Control Hierarchy ===");
+            sb.AppendLine();
+
+            foreach (var root in _allRoots)
+            {
+                ExportNodeToString(root, sb, "", true);
+            }
+
+            string treeText = sb.ToString();
+            
+            // Copy to clipboard
+            try
+            {
+                System.Windows.Clipboard.SetText(treeText);
+                Log("Tree exported to clipboard!");
+                StatusLabel.Text = "✓ Copied to clipboard";
+            }
+            catch (Exception ex)
+            {
+                Log($"Failed to copy to clipboard: {ex.Message}");
+            }
+
+            // Also log to output window
+            Log("=== TREE EXPORT ===");
+            Log(treeText);
+        }
+
+        private void ExportNodeToString(NodeViewModel node, System.Text.StringBuilder sb, string indent, bool isLast)
+        {
+            // Draw tree structure
+            sb.Append(indent);
+            if (indent.Length > 0)
+            {
+                sb.Append(isLast ? "└── " : "├── ");
+            }
+            
+            sb.AppendLine($"{node.Name} : {node.TypeName}");
+
+            // Process children
+            string childIndent = indent + (isLast ? "    " : "│   ");
+            for (int i = 0; i < node.Children.Count; i++)
+            {
+                bool isLastChild = (i == node.Children.Count - 1);
+                ExportNodeToString(node.Children[i], sb, childIndent, isLastChild);
+            }
+        }
 
         private void MoveUpButton_Click(object sender, RoutedEventArgs e)
         {
@@ -350,6 +668,7 @@ namespace VSTreeEditor
         public string TypeName { get; set; }
         public object Component { get; set; }
         public System.Windows.Media.Brush TypeColor { get; set; }
+        public bool IsExpanded { get; set; } = false;
         public ObservableCollection<NodeViewModel> Children { get; } = new ObservableCollection<NodeViewModel>();
     }
 }

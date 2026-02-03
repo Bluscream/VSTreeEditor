@@ -1,7 +1,7 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <PackageManifest Version="2.0.0" xmlns="http://schemas.microsoft.com/developer/vsx-schema/2011" xmlns:d="http://schemas.microsoft.com/developer/vsx-schema-design/2011">
   <Metadata>
-    <Identity Id="VSTreeEditor.5bb0a4b2-4faf-4fe9-b246-ff90cfd26bb0" Version="1.2.12" Language="en-US" Publisher="Company" />
+    <Identity Id="VSTreeEditor.5bb0a4b2-4faf-4fe9-b246-ff90cfd26bb0" Version="1.2.16" Language="en-US" Publisher="Company" />
     <DisplayName>VSTreeEditor</DisplayName>
     <Description>Visual Studio Sidebar for exploring the designer tree structure.</Description>
     <Icon>Resources\Icon.png</Icon>

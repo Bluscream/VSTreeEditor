@@ -27,6 +27,9 @@
                     <Button x:Name="MoveDownButton" Click="MoveDownButton_Click" Padding="4" Margin="0,0,5,0" ToolTip="Move Down (Z-Order)">
                         <TextBlock Text="🔽" FontSize="14" />
                     </Button>
+                    <Button x:Name="ExportButton" Click="ExportButton_Click" Padding="4" Margin="0,0,5,0" ToolTip="Export tree to clipboard">
+                        <TextBlock Text="📋" FontSize="14" />
+                    </Button>
                     <Separator Style="{StaticResource {x:Static ToolBar.SeparatorStyleKey}}" />
                     <TextBlock VerticalAlignment="Center" Text="Design Explorer" FontWeight="SemiBold" Margin="5,0,10,0" Opacity="0.8" />
                     <TextBlock x:Name="StatusLabel" VerticalAlignment="Center" Foreground="Orange" FontSize="10" />
@@ -35,7 +38,21 @@
             <TextBox x:Name="SearchBox" Margin="5,2" TextChanged="SearchBox_TextChanged" />
         </StackPanel>
 
-        <TreeView x:Name="ControlTreeView" Grid.Row="1" Margin="5" SelectedItemChanged="ControlTreeView_SelectedItemChanged" BorderThickness="0">
+        <TreeView x:Name="ControlTreeView" Grid.Row="1" Margin="5" 
+                  SelectedItemChanged="ControlTreeView_SelectedItemChanged" 
+                  BorderThickness="0"
+                  AllowDrop="True"
+                  PreviewMouseLeftButtonDown="TreeView_PreviewMouseLeftButtonDown"
+                  PreviewMouseMove="TreeView_PreviewMouseMove"
+                  DragOver="TreeView_DragOver"
+                  Drop="TreeView_Drop">
+            <TreeView.ItemContainerStyle>
+                <Style TargetType="TreeViewItem">
+                    <Setter Property="IsExpanded" Value="{Binding IsExpanded}" />
+                    <Setter Property="Padding" Value="2" />
+                    <Setter Property="AllowDrop" Value="True" />
+                </Style>
+            </TreeView.ItemContainerStyle>
             <TreeView.ItemTemplate>
                 <HierarchicalDataTemplate ItemsSource="{Binding Children}">
                     <StackPanel Orientation="Horizontal" Margin="0,2">
@@ -48,12 +65,6 @@
                     </StackPanel>
                 </HierarchicalDataTemplate>
             </TreeView.ItemTemplate>
-            <TreeView.ItemContainerStyle>
-                <Style TargetType="TreeViewItem">
-                    <Setter Property="IsExpanded" Value="True" />
-                    <Setter Property="Padding" Value="2" />
-                </Style>
-            </TreeView.ItemContainerStyle>
         </TreeView>
     </Grid>
 </UserControl>
