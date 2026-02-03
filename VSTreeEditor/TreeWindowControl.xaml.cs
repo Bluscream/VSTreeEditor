@@ -8,6 +8,8 @@ using Microsoft.VisualStudio.Shell.Interop;
 using System.Collections;
 using System.ComponentModel.Design;
 using Microsoft.VisualStudio;
+using System.Linq;
+using System.Windows.Media;
 
 namespace VSTreeEditor
 {
@@ -35,6 +37,18 @@ namespace VSTreeEditor
         {
             ThreadHelper.ThrowIfNotOnUIThread();
             RefreshTree();
+        }
+
+        private void SearchBox_TextChanged(object sender, System.Windows.Controls.TextChangedEventArgs e)
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            string query = SearchBox.Text.ToLower();
+            if (string.IsNullOrWhiteSpace(query))
+            {
+                if (ControlTreeView.ItemsSource != null) RefreshTree();
+                return;
+            }
+            Log($"Searching for: {query}");
         }
 
         private IDesignerHost _currentHost;
@@ -174,26 +188,75 @@ namespace VSTreeEditor
 
             Log($"Traversing: {node.Name} ({node.TypeName})");
 
-            // 1. Check for Controls property (Standard for WinForms)
-            var controlsProp = component.GetType().GetProperty("Controls");
-            if (controlsProp != null)
+            try 
             {
-                var controls = controlsProp.GetValue(component) as IEnumerable;
-                if (controls != null)
+                object childrenObj = null;
+                string foundVia = null;
+
+                // 1. Check Properties via TypeDescriptor (Best for Proxies)
+                var props = System.ComponentModel.TypeDescriptor.GetProperties(component);
+                string[] propNames = { "Controls", "Items", "Children", "Content" };
+                
+                foreach (var pName in propNames)
                 {
-                    foreach (var child in controls)
+                    var p = props.Find(pName, true);
+                    if (p != null)
                     {
-                        if (child != null)
-                            node.Children.Add(CreateNode(child, host));
+                        try {
+                            childrenObj = p.GetValue(component);
+                            if (childrenObj != null) { foundVia = pName; break; }
+                        } catch (Exception ex) { Log($"  -> [Prop:{pName}] GetValue error: {ex.Message}"); }
                     }
                 }
-            }
-            // 2. Check for IContainer (Components like Timers, Tooltips)
-            else if (component is System.ComponentModel.IComponent comp && comp.Site?.Container != null)
-            {
-                // Note: Getting all from container might include siblings, so we use with caution
-                // Usually we just care about visual controls for a "Tree Structure"
-            }
+
+                if (childrenObj != null)
+                {
+                    Log($"  -> Potential children via '{foundVia}': {childrenObj.GetType().FullName}");
+                    
+                    // Try IEnumerable first
+                    if (childrenObj is System.Collections.IEnumerable en)
+                    {
+                        int count = 0;
+                        foreach (var child in en)
+                        {
+                            if (child != null)
+                            {
+                                node.Children.Add(CreateNode(child, host));
+                                count++;
+                            }
+                        }
+                        Log($"  -> Added {count} children via IEnumerable.");
+                    }
+                    else
+                    {
+                        Log($"  -> Not IEnumerable. Trying Reflection fallback...");
+                        // Fallback: Count + Indexer
+                        try {
+                            var countProp = childrenObj.GetType().GetProperty("Count");
+                            var indexer = childrenObj.GetType().GetProperties().FirstOrDefault(p => p.GetIndexParameters().Length == 1);
+                            
+                            if (countProp != null && indexer != null)
+                            {
+                                int count = (int)countProp.GetValue(childrenObj);
+                                Log($"  -> Found Count={count}. Iterating via indexer...");
+                                for (int i = 0; i < count; i++)
+                                {
+                                    var child = indexer.GetValue(childrenObj, new object[] { i });
+                                    if (child != null) node.Children.Add(CreateNode(child, host));
+                                }
+                            }
+                            else {
+                                Log($"  -> No Count or Indexer found. Props: {string.Join(", ", childrenObj.GetType().GetProperties().Select(p => p.Name))}");
+                            }
+                        } catch (Exception ex) { Log($"  -> Indexer iter failed: {ex.Message}"); }
+                    }
+                }
+                else
+                {
+                    var hasChildrenProp = props.Find("HasChildren", true);
+                    if (hasChildrenProp != null) Log($"  -> HasChildren value: {hasChildrenProp.GetValue(component)}");
+                }
+            } catch (Exception ex) { Log($"  -> Error traversing {node.Name}: {ex.Message}"); }
 
             return node;
         }

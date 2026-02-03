@@ -15,21 +15,36 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
         
-        <StackPanel Orientation="Horizontal" Grid.Row="0" Margin="5">
-            <Button x:Name="RefreshButton" Content="Refresh" Click="RefreshButton_Click" Padding="10,2" Margin="0,0,5,0" />
-            <Button x:Name="MoveUpButton" Content="↑" Click="MoveUpButton_Click" Width="30" Margin="0,0,5,0" />
-            <Button x:Name="MoveDownButton" Content="↓" Click="MoveDownButton_Click" Width="30" Margin="0,0,5,0" />
-            <TextBlock VerticalAlignment="Center" Text="Designer Tree Explorer" FontWeight="Bold" Margin="0,0,10,0" />
-            <TextBlock x:Name="StatusLabel" VerticalAlignment="Center" Foreground="Orange" FontSize="10" Visibility="Visible" />
+        <StackPanel Grid.Row="0">
+            <Border Background="{DynamicResource {x:Static vsshell:VsBrushes.CommandBarGradientKey}}">
+                <StackPanel Orientation="Horizontal" Margin="5">
+                    <Button x:Name="RefreshButton" Click="RefreshButton_Click" Padding="4" Margin="0,0,5,0" ToolTip="Refresh (Scan for Components)">
+                        <TextBlock Text="🔄" FontSize="14" />
+                    </Button>
+                    <Button x:Name="MoveUpButton" Click="MoveUpButton_Click" Padding="4" Margin="0,0,2,0" ToolTip="Move Up (Z-Order)">
+                        <TextBlock Text="🔼" FontSize="14" />
+                    </Button>
+                    <Button x:Name="MoveDownButton" Click="MoveDownButton_Click" Padding="4" Margin="0,0,5,0" ToolTip="Move Down (Z-Order)">
+                        <TextBlock Text="🔽" FontSize="14" />
+                    </Button>
+                    <Separator Style="{StaticResource {x:Static ToolBar.SeparatorStyleKey}}" />
+                    <TextBlock VerticalAlignment="Center" Text="Design Explorer" FontWeight="SemiBold" Margin="5,0,10,0" Opacity="0.8" />
+                    <TextBlock x:Name="StatusLabel" VerticalAlignment="Center" Foreground="Orange" FontSize="10" />
+                </StackPanel>
+            </Border>
+            <TextBox x:Name="SearchBox" Margin="5,2" TextChanged="SearchBox_TextChanged" />
         </StackPanel>
 
         <TreeView x:Name="ControlTreeView" Grid.Row="1" Margin="5" SelectedItemChanged="ControlTreeView_SelectedItemChanged" BorderThickness="0">
             <TreeView.ItemTemplate>
                 <HierarchicalDataTemplate ItemsSource="{Binding Children}">
                     <StackPanel Orientation="Horizontal" Margin="0,2">
-                        <Border Width="12" Height="12" CornerRadius="6" Background="{Binding TypeColor}" Margin="0,0,5,0" />
-                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
-                        <TextBlock Text="{Binding TypeName, StringFormat=' ({0})'}" Foreground="#999999" FontSize="11" VerticalAlignment="Center" />
+                        <Grid Margin="0,0,5,0">
+                            <Ellipse Width="16" Height="16" Fill="{Binding TypeColor}" Opacity="0.2" />
+                            <TextBlock Text="📦" FontSize="10" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Grid>
+                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding TypeName, StringFormat=' : {0}'}" Foreground="{DynamicResource {x:Static vsshell:VsBrushes.WindowTextKey}}" Opacity="0.5" FontSize="10" VerticalAlignment="Center" Margin="5,0,0,0" />
                     </StackPanel>
                 </HierarchicalDataTemplate>
             </TreeView.ItemTemplate>

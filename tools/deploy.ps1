@@ -30,13 +30,16 @@ if (-not (Test-Path $vsixPath)) {
     throw "VSIX file not found at $vsixPath. Build may have failed."
 }
 
-# 3. Find Installer if hardcoded path fails
+# 3. Sign the VSIX
+& "$PSScriptRoot\sign.ps1" -VsixPath "$vsixPath"
+
+# 4. Find Installer if hardcoded path fails
 if (-not (Test-Path $installerPath)) {
     $vsInstance = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
     $installerPath = Join-Path $vsInstance "Common7\IDE\VSIXInstaller.exe"
 }
 
-# 4. Deploy
+# 5. Deploy
 Write-Host "Launching VSIX Installer: $vsixPath" -ForegroundColor Green
 Write-Host "Note: You must close Visual Studio for the installation to succeed." -ForegroundColor Yellow
 

@@ -40,22 +40,7 @@ if (Test-Path $vsixSource) {
     Write-Host "Successfully published to: $destFile" -ForegroundColor Green
 
     # 4. Sign the VSIX
-    $pfxPath = "$PSScriptRoot\VSTreeEditor.pfx"
-    $signtool = "C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\signtool.exe"
-    
-    if (Test-Path $pfxPath) {
-        if (Test-Path $signtool) {
-            Write-Host "Signing VSIX..." -ForegroundColor Cyan
-            & $signtool sign /f $pfxPath /p VSTreeEditorPW /fd SHA256 /v $destFile
-            Write-Host "VSIX Signed successfully." -ForegroundColor Green
-        }
-        else {
-            Write-Warning "signtool.exe not found at $signtool. Skipping signing."
-        }
-    }
-    else {
-        Write-Warning "Signing certificate not found at $pfxPath. Run tools/setup-signing.ps1 first."
-    }
+    & "$PSScriptRoot\sign.ps1" -VsixPath "$destFile"
 }
 else {
     Write-Error "VSIX file not found at $vsixSource"
