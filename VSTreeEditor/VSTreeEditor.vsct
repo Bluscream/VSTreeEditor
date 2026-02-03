@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<CommandTable xmlns="http://schemas.microsoft.com/VisualStudio/2005-10-18/CommandTable" xmlns:xs="http://www.w3.org/2001/XMLSchema">
+  <Extern href="stdidcmd.h"/>
+  <Extern href="vsshlids.h"/>
+
+  <Commands package="guidVSTreeEditorPackage">
+    <Buttons>
+      <Button guid="guidVSTreeEditorPackageCmdSet" id="TreeWindowCommandId" priority="0x0100" type="Button">
+        <Parent guid="guidSHLMainMenu" id="IDG_VS_WNDO_OTRWNDWS1"/>
+        <Strings>
+          <ButtonText>Designer Tree Explorer</ButtonText>
+        </Strings>
+      </Button>
+    </Buttons>
+  </Commands>
+
+  <Symbols>
+    <GuidSymbol name="guidVSTreeEditorPackage" value="{ccc6314c-9693-45a8-b0a5-54cd5514f82f}" />
+    <GuidSymbol name="guidVSTreeEditorPackageCmdSet" value="{7e074d26-7243-4f9e-a89e-2dc325605f6e}">
+      <IDSymbol name="TreeWindowCommandId" value="0x0100" />
+    </GuidSymbol>
+  </Symbols>
+</CommandTable>
